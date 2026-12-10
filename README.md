@@ -197,7 +197,7 @@ advanced integrators can read the [extensibility guide](docs/EXTENSIBILITY.md) a
 - [Authority-aware fallback](examples/authority/README.md)
 - [ARD v0.91 SearchResponse](examples/ard_search_response/README.md)
 - [Pinned hf-discover response](examples/hf_discover/search-response-1.3.7.json)
-- [Semantic Kernel community interoperability example](examples/integrations/semantic-kernel/README.md)
+- [MCP tool approval examples for Microsoft Agent Framework and Semantic Kernel](examples/integrations/README.md)
 - [Third-party region provider](examples/provider_plugin/README.md)
 
 ## Development
