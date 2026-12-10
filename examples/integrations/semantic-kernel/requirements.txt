@@ -1,6 +1,6 @@
 ardguard==0.1.0b4
 semantic-kernel==1.48.0
-mcp==1.26.0
+mcp==1.30.0
 rfc8785==0.1.4
 pytest==9.1.1
 pytest-asyncio==1.4.0
