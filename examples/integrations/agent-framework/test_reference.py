@@ -18,12 +18,10 @@ from examples.integrations.mcp_reference import (
     FALLBACK_ID,
     FALLBACK_RANK,
     PREFERRED_ID,
-    READ_OPERATION,
     REVIEWED,
     TOOL_NAME,
-    Approval,
+    ApprovalCase,
     ApprovalResult,
-    descriptor_digest,
     select_candidate,
 )
 
@@ -65,10 +63,10 @@ class LocalMcpServer:
         )
 
 
-@pytest.mark.parametrize(("descriptor", "operation", "expected"), APPROVAL_CASES)
+@pytest.mark.parametrize("case", APPROVAL_CASES.values(), ids=APPROVAL_CASES.keys())
 @pytest.mark.asyncio
 async def test_only_selected_and_approved_tool_invokes(
-    descriptor: bytes | None, operation: str, expected: ApprovalResult
+    case: ApprovalCase,
 ) -> None:
     servers = {
         PREFERRED_ID: LocalMcpServer("preferred"),
@@ -81,7 +79,7 @@ async def test_only_selected_and_approved_tool_invokes(
 
     selected_id = decision.selected_candidate_id
     selected = servers[selected_id]
-    approval = Approval(FALLBACK_ID, READ_OPERATION, descriptor_digest(REVIEWED))
+    selected.descriptor = case.initial_descriptor
     async with Client(server=selected.server) as client:
         framework_tool = MCPStreamableHTTPTool(
             "eligible_server",
@@ -90,7 +88,7 @@ async def test_only_selected_and_approved_tool_invokes(
             load_prompts=False,
         )
         async with framework_tool:
-            selected.descriptor = descriptor
+            selected.descriptor = case.descriptor
             previous_lists = selected.list_count
             latest = await client.list_tools(cache_mode="bypass")
             assert selected.list_count > previous_lists
@@ -100,12 +98,14 @@ async def test_only_selected_and_approved_tool_invokes(
                 if len(matches) == 1 and latest.next_cursor is None
                 else None
             )
-            outcome = approval.check(
+            outcome = case.approval.check(
                 candidate_id=selected_id,
-                operation=operation,
+                operation=case.operation,
                 descriptor=observed,
+                policy=case.policy,
+                credential_available=case.credential_available,
             )
-            assert outcome is expected
+            assert outcome is case.expected
             if outcome is ApprovalResult.MATCH:
                 output = await framework_tool.call_tool(TOOL_NAME)
                 assert isinstance(output, list)
@@ -114,4 +114,4 @@ async def test_only_selected_and_approved_tool_invokes(
     assert servers[PREFERRED_ID].connection_count == 0
     assert servers[PREFERRED_ID].list_count == 0
     assert servers[PREFERRED_ID].call_count == 0
-    assert selected.call_count == int(expected is ApprovalResult.MATCH)
+    assert selected.call_count == int(case.expected is ApprovalResult.MATCH)

@@ -11,6 +11,7 @@ from semantic_kernel.connectors.mcp import MCPStreamableHttpPlugin
 
 from ardguard.models import FinalDecision
 from examples.integrations.mcp_reference import (
+    ACTIVE_POLICY,
     APPROVAL_CASES,
     FALLBACK_ID,
     FALLBACK_RANK,
@@ -18,8 +19,9 @@ from examples.integrations.mcp_reference import (
     READ_OPERATION,
     REFORMATTED,
     REVIEWED,
+    REVIEWED_APPROVAL,
     TOOL_NAME,
-    Approval,
+    ApprovalCase,
     ApprovalResult,
     descriptor_digest,
     select_candidate,
@@ -56,10 +58,10 @@ class FakeMcpSession:
         )
 
 
-@pytest.mark.parametrize(("descriptor", "operation", "expected"), APPROVAL_CASES)
+@pytest.mark.parametrize("case", APPROVAL_CASES.values(), ids=APPROVAL_CASES.keys())
 @pytest.mark.asyncio
 async def test_only_eligible_and_approved_plugin_invokes(
-    descriptor: bytes | None, operation: str, expected: ApprovalResult
+    case: ApprovalCase,
 ) -> None:
     sessions = {
         PREFERRED_ID: FakeMcpSession("preferred"),
@@ -73,18 +75,18 @@ async def test_only_eligible_and_approved_plugin_invokes(
 
     selected_id = decision.selected_candidate_id
     session = sessions[selected_id]
+    session.descriptor = case.initial_descriptor
     plugin = MCPStreamableHttpPlugin(
         "eligible_server",
         "https://fallback.example/mcp",
         session=session,
         load_prompts=False,
     )
-    approval = Approval(FALLBACK_ID, READ_OPERATION, descriptor_digest(REVIEWED))
     await plugin.connect()
     try:
         kernel = Kernel()
         kernel.add_plugin(plugin, plugin_name=plugin.name)
-        session.descriptor = descriptor
+        session.descriptor = case.descriptor
         latest = await session.list_tools()
         matches = [tool for tool in latest.tools if tool.name == TOOL_NAME]
         observed = (
@@ -92,8 +94,14 @@ async def test_only_eligible_and_approved_plugin_invokes(
             if len(matches) == 1 and latest.nextCursor is None
             else None
         )
-        result = approval.check(candidate_id=selected_id, operation=operation, descriptor=observed)
-        assert result is expected
+        result = case.approval.check(
+            candidate_id=selected_id,
+            operation=case.operation,
+            descriptor=observed,
+            policy=case.policy,
+            credential_available=case.credential_available,
+        )
+        assert result is case.expected
         if result is ApprovalResult.MATCH:
             value = await kernel.invoke(plugin_name=plugin.name, function_name=TOOL_NAME)
             assert str(value) == "fallback-result"
@@ -104,7 +112,7 @@ async def test_only_eligible_and_approved_plugin_invokes(
     assert sessions[PREFERRED_ID].list_tools_count == 0
     assert sessions[PREFERRED_ID].call_tool_count == 0
     assert session.initialize_count == 1
-    assert session.call_tool_count == int(expected is ApprovalResult.MATCH)
+    assert session.call_tool_count == int(case.expected is ApprovalResult.MATCH)
 
 
 @pytest.mark.parametrize("observations", [(), (True, False)], ids=["missing", "conflicting"])
@@ -124,14 +132,18 @@ def test_digest_follows_jcs_for_formatting_and_numbers() -> None:
 
 
 def test_approval_rejects_wrong_candidate_and_duplicate_keys() -> None:
-    approval = Approval(FALLBACK_ID, READ_OPERATION, descriptor_digest(REVIEWED))
+    approval = REVIEWED_APPROVAL
     assert approval.check(
         candidate_id=PREFERRED_ID,
         operation=READ_OPERATION,
         descriptor=REVIEWED,
+        policy=ACTIVE_POLICY,
+        credential_available=True,
     ) is ApprovalResult.DIFFERENT_CANDIDATE
     assert approval.check(
         candidate_id=FALLBACK_ID,
         operation=READ_OPERATION,
         descriptor=b'{"name":"read_record","name":"read_record"}',
+        policy=ACTIVE_POLICY,
+        credential_available=True,
     ) is ApprovalResult.INVALID
